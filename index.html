@@ -771,6 +771,8 @@ function renderDetail(code, a, det) {
         <h2>거래처 프로필 ${acc.code ? '<span class="sub">코드 ' + esc(acc.code) + ((acc.extraCodes || []).length ? ' + 추가코드 ' + esc(acc.extraCodes.join(', ')) : '') + '</span>' : '<span class="sub">거래처 시트에 없는 곳이라 수정 불가</span>'}</h2>
         ${linkBoxHtml(code, a, acc)}
         <div class="form" style="grid-template-columns:1fr 1fr">
+          <div class="field full"><label class="lbl" for="pName">거래처명</label>
+            <input type="text" id="pName" value="${esc(acc.name || a.name || '')}" ${acc.code ? '' : 'disabled'}></div>
           <div class="field full"><label class="lbl" for="pFocus">집중품목 <span class="hint">(쉼표로 구분)</span></label>
             <input type="text" id="pFocus" value="${esc(acc.focus || a.focus || '')}" placeholder="예) 펙수클루 10mg, 웰체크" list="focusProducts" ${acc.code ? '' : 'disabled'}>
             <datalist id="focusProducts">${(state.boot.products || []).map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
@@ -816,13 +818,17 @@ function renderDetail(code, a, det) {
 async function saveProfile(code, btn) {
   btn.disabled = true;
   try {
-    const profile = { type: document.getElementById('pType').value, dept: document.getElementById('pDept').value, focus: document.getElementById('pFocus').value, tags: document.getElementById('pTags').value, memo: document.getElementById('pMemo').value };
+    const newName = document.getElementById('pName').value.trim();
+    if (!newName) { toast('거래처명을 입력해 주세요.'); btn.disabled = false; return; }
+    const profile = { name: newName, type: document.getElementById('pType').value, dept: document.getElementById('pDept').value, focus: document.getElementById('pFocus').value, tags: document.getElementById('pTags').value, memo: document.getElementById('pMemo').value };
     await api('updateAccountProfile', code, profile);
     if (state.detailCache) delete state.detailCache[code];
     const a = state.dash.accounts.find(x => x.code === code);
-    if (a) { a.dept = profile.dept; a.focus = profile.focus; a.tags = profile.tags; a.type = profile.type; }
+    if (a) { a.name = profile.name; a.dept = profile.dept; a.focus = profile.focus; a.tags = profile.tags; a.type = profile.type; }
     const b = state.boot.accounts.find(x => x.code === code);
-    if (b) b.type = profile.type;
+    if (b) { b.type = profile.type; b.name = profile.name; }
+    document.getElementById('mTitle').textContent = `🏥 ${profile.name} · ${a ? a.owner : ''}`;
+    refreshFormLists();
     prepare(); saveLocal();
     toast('프로필을 저장했습니다.');
     renderAll();

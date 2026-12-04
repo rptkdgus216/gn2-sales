@@ -537,9 +537,14 @@ function updateVisit(token, id, p) {
   }
 }
 
-/** 거래처 프로필(구분·진료과·집중품목·성향태그·메모) 수정 */
+/** 거래처 프로필(거래처명·구분·진료과·집중품목·성향태그·메모) 수정 */
 function updateAccountProfile(token, code, profile) {
   requireAuth_(token);
+  code = String(code);
+  if (profile.name !== undefined) {
+    profile.name = String(profile.name || '').trim();
+    if (!profile.name) throw new Error('거래처명을 입력해 주세요.');
+  }
   var t = readTable_(SHEETS.ACCOUNT);
   var row = t.rows.filter(function (r) { return normalizeCode_(r['거래처코드']) === String(code); })[0];
   if (!row) throw new Error('거래처를 찾을 수 없습니다.');
@@ -547,6 +552,11 @@ function updateAccountProfile(token, code, profile) {
     var c = t.headers.indexOf(h);
     if (c !== -1) t.sheet.getRange(row._row, c + 1).setValue(clean_(v));
   };
+  var oldName = String(row['거래처명'] || '').trim();
+  if (profile.name !== undefined && profile.name !== oldName) {
+    set('거래처명', profile.name);
+    renameInVisits_(code, profile.name);
+  }
   if (ACCOUNT_TYPES.indexOf(profile.type) !== -1) set('구분', profile.type);
   set('진료과', profile.dept);
   if (profile.focus !== undefined) set('집중품목', profile.focus);
@@ -554,6 +564,21 @@ function updateAccountProfile(token, code, profile) {
   set('메모', profile.memo);
   patchCacheAccount_(String(code), profile);
   return true;
+}
+
+/** 거래처명을 바꾸면 방문기록에 적힌 거래처명도 같이 바꿈 */
+function renameInVisits_(code, name) {
+  var sh = sheet_(SHEETS.VISIT);
+  var last = sh.getLastRow();
+  if (last < 2) return;
+  var cCode = VISIT_HEADERS.indexOf('거래처코드'), cName = VISIT_HEADERS.indexOf('거래처명');
+  var vals = sh.getRange(2, cCode + 1, last - 1, 2).getValues();   // 거래처코드, 거래처명 (붙어 있는 열)
+  var changed = false;
+  var names = vals.map(function (r) {
+    if (normalizeCode_(r[0]) === code && String(r[1]) !== name) { changed = true; return [name]; }
+    return [r[1]];
+  });
+  if (changed) sh.getRange(2, cName + 1, last - 1, 1).setValues(names);
 }
 
 /** 프로필 수정 후: 캐시의 해당 거래처 정보만 바꿈 (전체 재계산 없이) */
@@ -564,10 +589,11 @@ function patchCacheAccount_(code, profile) {
     if (!dash || !det || !boot) { bumpCache_(); return; }
     var f = {};
     if (ACCOUNT_TYPES.indexOf(profile.type) !== -1) f.type = profile.type;
-    ['dept', 'focus', 'tags', 'memo'].forEach(function (k) { if (profile[k] !== undefined) f[k] = String(profile[k] || '').trim(); });
+    ['name', 'dept', 'focus', 'tags', 'memo'].forEach(function (k) { if (profile[k] !== undefined) f[k] = String(profile[k] || '').trim(); });
     dash.accounts.forEach(function (a) { if (a.code === code) Object.keys(f).forEach(function (k) { if (k !== 'memo') a[k] = f[k]; }); });
     if (det.accountsByCode[code]) Object.keys(f).forEach(function (k) { det.accountsByCode[code][k] = f[k]; });
-    if (f.type) boot.accounts.forEach(function (a) { if (a.code === code) a.type = f.type; });
+    boot.accounts.forEach(function (a) { if (a.code === code) { if (f.type) a.type = f.type; if (f.name) a.name = f.name; } });
+    if (f.name) (det.visitsByCode[code] || []).forEach(function (v) { v.name = f.name; });
     cachePutBig_('dash_' + ver, dash);
     cachePutBig_('det_' + ver, det);
     cachePutBig_('boot_' + ver, boot);
