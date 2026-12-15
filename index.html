@@ -1016,16 +1016,25 @@ async function submitVisit(e) {
     companions: [...document.querySelectorAll('input[name=comp]:checked')].map(x => x.value)
   };
   const editing = state.editing;
+  if (btn.disabled) return;                     // 저장 중 중복 클릭 방지
+  // 같은 내용으로 다시 저장하면 같은 요청 번호를 써서 서버가 한 번만 저장하도록 함
+  const sig = JSON.stringify(p);
+  if (!state.pendingReq || state.pendingReq.sig !== sig) state.pendingReq = { sig, id: 'R' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
+  p.requestId = state.pendingReq.id;
   btn.disabled = true; btn.textContent = '저장 중…';
   try {
     if (editing) { await api('updateVisit', editing.id, p); toast('수정했습니다 ✓'); }
     else { await api('saveVisit', p); toast('저장했습니다 ✓'); }
+    state.pendingReq = null;
     clearFormFields();
     if (editing) exitEditMode();
     state.detailCache = {};
     onAccountChange();
     loadDashboardSilently();
-  } catch (err) { toast((editing ? '수정' : '저장') + ' 실패: ' + err.message); }
+  } catch (err) {
+    const net = /연결하지 못했습니다|응답을 읽지 못했습니다/.test(err.message);
+    toast((editing ? '수정' : '저장') + ' 실패: ' + err.message + (net && !editing ? ' (다시 저장을 눌러도 중복으로 저장되지 않습니다)' : ''));
+  }
   btn.disabled = false; btn.textContent = state.editing ? '수정 저장' : '저장';
 }
 function clearFormFields() {

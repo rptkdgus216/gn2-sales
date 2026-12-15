@@ -249,6 +249,22 @@ function cachedData_(force) {
   }
 }
 
+/** 최근 기록(마지막 400줄)에서 같은 방문일·방문자·거래처·한일·결과가 있으면 그 ID 를 돌려줌 */
+function findDuplicateVisit_(sh, date, visitor, code, proposal, result) {
+  var last = sh.getLastRow();
+  if (last < 2) return '';
+  var n = Math.min(400, last - 1);
+  var vals = sh.getRange(last - n + 1, 1, n, 9).getValues();   // ID ~ 결과
+  for (var i = vals.length - 1; i >= 0; i--) {
+    var r = vals[i];
+    if (fmtDate_(r[1]) === date && String(r[2]) === visitor && normalizeCode_(r[3]) === code &&
+        String(r[6]).replace(/^'/, '').trim() === proposal && String(r[8]).replace(/^'/, '').trim() === result) {
+      return String(r[0]);
+    }
+  }
+  return '';
+}
+
 /** 방문 저장 후: 캐시를 통째로 비우지 않고 새 기록 한 줄만 덧붙임 (다음 사람이 기다리지 않도록) */
 function patchCacheAfterSave_(v) {
   try {
@@ -447,6 +463,13 @@ function saveVisit(token, p) {
   lock.waitLock(20000);
   try {
     var sh = sheet_(SHEETS.VISIT);
+    // ① 같은 요청을 다시 보낸 경우 (응답이 늦어 저장을 또 누름 등): 처음 저장한 기록으로 응답
+    var cache = CacheService.getScriptCache();
+    var reqKey = p.requestId ? 'req_' + String(p.requestId).slice(0, 80) : '';
+    if (reqKey) { var prev = cache.get(reqKey); if (prev) return prev; }
+    // ② 같은 내용이 이미 저장돼 있으면 새로 쓰지 않음
+    var dupId = findDuplicateVisit_(sh, fmtDate_(date), p.visitor, acc.code, String(p.proposal || '').trim(), String(p.result || '').trim());
+    if (dupId) { if (reqKey) cache.put(reqKey, dupId, 21600); return dupId; }
     var id = 'V' + Utilities.formatDate(new Date(), tz_(), 'yyMMddHHmmss') + Math.floor(Math.random() * 90 + 10);
     sh.appendRow([
       id, date, p.visitor, acc.code, acc.name,
@@ -463,6 +486,7 @@ function saveVisit(token, p) {
       result: String(p.result || '').trim(), nextAction: String(p.nextAction || '').trim(), nextDate: fmtDate_(nextDate),
       companions: (p.companions || []).join(', '), source: '웹입력', note: ''
     });
+    if (reqKey) cache.put(reqKey, id, 21600);
     return id;
   } finally {
     lock.releaseLock();
